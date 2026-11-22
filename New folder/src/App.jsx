@@ -5455,7 +5455,7 @@ function StockItemPage({ token, role }) {
     setError("");
     try {
       const [products, stock] = await Promise.all([
-        supabaseFetch(token, "products?select=id,kode,nama,kategori,brand,satuan,harga_modal,stock_minimum&aktif=eq.true&order=kode.asc"),
+        supabaseFetch(token, "products?select=id,kode,nama,kategori,brand,satuan,harga_modal,stock_minimum,isi_per_koli&aktif=eq.true&order=kode.asc"),
         supabaseFetch(token, "v_stock_akhir?select=product_id,stock_akhir"),
       ]);
       const stockMap = {};
@@ -5476,7 +5476,15 @@ function StockItemPage({ token, role }) {
 
   const grandTotal = rows.reduce((sum, r) => sum + r.total_modal, 0);
   const sembunyikanModal = role === "admin_transaksi";
-  const kolomTabel = sembunyikanModal ? ["Kode", "Nama Barang", "Kategori", "Satuan", "Stock"] : ["Kode", "Nama Barang", "Kategori", "Satuan", "Stock", "Harga Modal", "Total Modal"];
+  // Konversi stock ke dus (koli) berdasarkan isi per koli produk. Contoh: stock 125, isi 48 -> "2 dus + 29 pcs"
+  const dusTeks = (r) => {
+    const isi = Number(r.isi_per_koli);
+    const stk = Number(r.stock_akhir);
+    if (!(isi > 0) || !(stk >= 0)) return "-";
+    const dus = Math.floor(stk / isi), sisa = stk % isi;
+    return `${dus} dus` + (sisa > 0 ? ` + ${sisa} ${r.satuan || "pcs"}` : "");
+  };
+  const kolomTabel = sembunyikanModal ? ["Kode", "Nama Barang", "Kategori", "Satuan", "Stock", "Dus"] : ["Kode", "Nama Barang", "Kategori", "Satuan", "Stock", "Dus", "Harga Modal", "Total Modal"];
   const rowsMenipis = rows.filter((r) => Number(r.stock_minimum) > 0 && r.stock_akhir <= Number(r.stock_minimum));
 
   // Total modal per BRAND (stock akhir x harga modal, dijumlah per brand)
@@ -5501,12 +5509,13 @@ function StockItemPage({ token, role }) {
     });
     const totalTampil = urut.reduce((a, r) => a + r.total_modal, 0);
     const tgl = new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Jakarta" });
-    const th = ["Kode", "Nama Barang", "Brand", "Kategori", "Satuan", "Stock"].concat(sembunyikanModal ? [] : ["Harga Modal", "Total Modal"]);
+    const th = ["Kode", "Nama Barang", "Brand", "Kategori", "Satuan", "Stock", "Dus"].concat(sembunyikanModal ? [] : ["Harga Modal", "Total Modal"]);
     const barisHtml = urut.map((r) => {
       const menipis = Number(r.stock_minimum) > 0 && r.stock_akhir <= Number(r.stock_minimum);
       return `<tr>
         <td>${r.kode || ""}</td><td>${r.nama || ""}</td><td>${(r.brand || "").trim() || "-"}</td><td>${r.kategori || ""}</td><td>${r.satuan || ""}</td>
         <td style="text-align:right;${r.stock_akhir < 0 || menipis ? "color:#C0392B;font-weight:700" : ""}">${r.stock_akhir}${menipis ? " (menipis)" : ""}</td>
+        <td>${dusTeks(r)}</td>
         ${sembunyikanModal ? "" : `<td style="text-align:right">${rupiah(r.harga_modal)}</td><td style="text-align:right">${rupiah(r.total_modal)}</td>`}
       </tr>`;
     }).join("");
@@ -5523,7 +5532,7 @@ function StockItemPage({ token, role }) {
       <h2>Stock Item${filterKategori ? " - Brand " + filterKategori : ""}</h2>
       <p>Dicetak: ${tgl} - ${urut.length} produk</p>
       <table><thead><tr>${th.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${barisHtml}</tbody>
-      ${sembunyikanModal ? "" : `<tfoot><tr><td colspan="7"><b>Total Modal${filterKategori ? " (" + filterKategori + ")" : ""}</b></td><td style="text-align:right"><b>${rupiah(totalTampil)}</b></td></tr></tfoot>`}
+      ${sembunyikanModal ? "" : `<tfoot><tr><td colspan="8"><b>Total Modal${filterKategori ? " (" + filterKategori + ")" : ""}</b></td><td style="text-align:right"><b>${rupiah(totalTampil)}</b></td></tr></tfoot>`}
       </table>
       ${ringkasBrand}
       <script>window.onload=function(){window.print()}<\/script>
@@ -5597,6 +5606,7 @@ function StockItemPage({ token, role }) {
                   {r.stock_akhir < 0 && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: "#C0392B" }}>MINUS!</span>}
                   {menipis && <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: "#FBEAEA", color: "#C0392B" }}>Stock Menipis</span>}
                 </td>
+                <td style={{ padding: "12px 14px", color: "#24272B", whiteSpace: "nowrap" }}>{dusTeks(r)}</td>
                 {!sembunyikanModal && (
                   <>
                     <td style={{ padding: "12px 14px" }}>{rupiah(r.harga_modal)}</td>
