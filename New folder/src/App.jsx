@@ -4178,6 +4178,7 @@ function BarangTerlarisPage({ token }) {
     return acc;
   }, {})).sort((a, b) => b.omzet - a.omzet);
   const rowsTampil = (filterBrand ? rows.filter((r) => r.brand === filterBrand) : rows)
+    .slice().sort((x, y) => Number(y.total_omzet || 0) - Number(x.total_omzet || 0))
     .map((r, i) => ({ ...r, peringkat: i + 1 }));
 
   const NAMA_BULAN = ["Semua Bulan", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -4185,7 +4186,7 @@ function BarangTerlarisPage({ token }) {
 
   return (
     <div>
-      <PageHeader title="Barang Terlaris" subtitle="Diurutkan dari qty terjual tertinggi" />
+      <PageHeader title="Barang Terlaris" subtitle="Diurutkan dari omzet tertinggi" />
 
       <div style={{ display: "flex", gap: 10, marginBottom: 16, flexWrap: "wrap" }}>
         <select value={filterBulan} onChange={(e) => setFilterBulan(Number(e.target.value))} style={{ padding: "9px 12px", borderRadius: 9, border: "1.5px solid #E4E1DA", fontSize: 13 }}>
