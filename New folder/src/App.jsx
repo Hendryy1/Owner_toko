@@ -5696,6 +5696,19 @@ function PricelistPage({ token }) {
   const hargaEfektif = (p) => (pilih && hargaDraft(p.id) !== "" ? Number(hargaDraft(p.id)) : Number(p.harga_jual || 0));
   const diskonDari = (p, harga) => (Number(p.harga_asli) > 0 ? Math.round((1 - harga / Number(p.harga_asli)) * 1000) / 10 : null);
 
+  // Edit Min Order langsung dari tabel (disimpan ke products.minimal_order)
+  async function simpanMinOrder(p, nilai) {
+    const v = parseInt(nilai, 10);
+    if (isNaN(v) || v < 1) { setError(`Min order ${p.kode} harus angka 1 atau lebih.`); setProduk((prev) => [...prev]); return; }
+    if (v === (Number(p.minimal_order) || 1)) return;
+    setError(""); setInfo("");
+    try {
+      await supabaseFetch(token, `products?id=eq.${p.id}`, { method: "PATCH", prefer: "return=minimal", body: JSON.stringify({ minimal_order: v }) });
+      setProduk((prev) => prev.map((x) => (x.id === p.id ? { ...x, minimal_order: v } : x)));
+      setInfo(`Min order ${p.kode} diubah menjadi ${v}.`);
+    } catch (e) { setError("Gagal menyimpan min order: " + e.message); setProduk((prev) => [...prev]); }
+  }
+
   function terapkanPersen() {
     const x = Number(persen);
     if (!pilih) { alert("Pilih provinsi dulu."); return; }
@@ -5857,7 +5870,13 @@ function PricelistPage({ token }) {
                       <td style={{ padding: "8px 12px", fontWeight: 700 }}>{p.kode}</td>
                       <td style={{ padding: "8px 12px" }}>{p.nama}{kotaAda[p.id] ? <span title="Ada harga per kota yang lebih diutamakan aplikasi toko" style={{ marginLeft: 6, fontSize: 10, color: "#8A6A1A", background: "#EFE1BE", padding: "1px 6px", borderRadius: 999 }}>ada harga kota</span> : null}</td>
                       <td style={{ padding: "8px 12px", color: "#6B6F75" }}>{p.isi_per_koli || "-"}</td>
-                      <td style={{ padding: "8px 12px", color: "#6B6F75" }}>{p.minimal_order || 1}</td>
+                      <td style={{ padding: "6px 12px" }}>
+                        <input key={p.id + "_mo_" + (p.minimal_order || 1)} type="number" min="1" step="1" defaultValue={p.minimal_order || 1}
+                          title="Ubah lalu tekan Enter / pindah kolom untuk menyimpan"
+                          onBlur={(e) => simpanMinOrder(p, e.target.value)}
+                          onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }}
+                          style={{ ...fieldStyle, width: 70 }} />
+                      </td>
                       <td style={{ padding: "8px 12px", color: "#6B6F75" }}>{p.satuan}</td>
                       <td style={{ padding: "8px 12px", fontWeight: 600 }}>{hargaLusinTeks(h, p.satuan, p.minimal_order)}</td>
                       <td style={{ padding: "8px 12px", color: "#6B6F75" }}>{Number(p.harga_asli) > 0 ? rupiah(p.harga_asli) : "-"}</td>
