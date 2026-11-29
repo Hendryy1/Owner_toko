@@ -4131,6 +4131,7 @@ function BarangTerlarisPage({ token }) {
   const [error, setError] = useState("");
   const [filterBulan, setFilterBulan] = useState(now.getMonth() + 1); // 0 = semua bulan
   const [filterTahun, setFilterTahun] = useState(now.getFullYear());
+  const [filterBrand, setFilterBrand] = useState(""); // klik kartu brand untuk filter
 
   async function load() {
     setLoading(true);
@@ -4153,13 +4154,31 @@ function BarangTerlarisPage({ token }) {
         method: "POST",
         body: JSON.stringify({ tgl_mulai: awalTahun, tgl_akhir: akhirStr }),
       });
-      setRows(hasil.map((r, i) => ({ ...r, peringkat: i + 1 })));
+      // Ambil brand tiap produk (RPC tidak mengembalikan brand)
+      let brandMap = {};
+      try {
+        const prods = await supabaseFetch(token, "products?select=id,brand&limit=5000");
+        prods.forEach((p) => { brandMap[p.id] = (p.brand || "").trim(); });
+      } catch (e) { brandMap = {}; }
+      setRows(hasil.map((r) => ({ ...r, brand: brandMap[r.product_id] || "Tanpa Brand" })));
     } catch (e) { setError(e.message); }
     setLoading(false);
   }
   useEffect(() => { load(); }, [filterBulan, filterTahun]);
 
   if (error) return <ErrorBox error={error} onRetry={load} />;
+
+  // Ringkasan per brand (kartu) + tabel terfilter dengan peringkat dihitung ulang
+  const ringkasBrand = Object.values(rows.reduce((acc, r) => {
+    const b = r.brand || "Tanpa Brand";
+    if (!acc[b]) acc[b] = { nama: b, qty: 0, omzet: 0, jumlahProduk: 0 };
+    acc[b].qty += Number(r.qty_terjual || 0);
+    acc[b].omzet += Number(r.total_omzet || 0);
+    acc[b].jumlahProduk += 1;
+    return acc;
+  }, {})).sort((a, b) => b.omzet - a.omzet);
+  const rowsTampil = (filterBrand ? rows.filter((r) => r.brand === filterBrand) : rows)
+    .map((r, i) => ({ ...r, peringkat: i + 1 }));
 
   const NAMA_BULAN = ["Semua Bulan", "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
   const daftarTahun = Array.from({ length: 5 }, (_, i) => now.getFullYear() - i);
@@ -4181,6 +4200,28 @@ function BarangTerlarisPage({ token }) {
         </select>
       </div>
 
+      {!loading && ringkasBrand.length > 0 && (
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+          {ringkasBrand.map((k) => (
+            <Card
+              key={k.nama}
+              onClick={() => setFilterBrand(filterBrand === k.nama ? "" : k.nama)}
+              style={{ display: "inline-block", cursor: "pointer", border: filterBrand === k.nama ? "1.5px solid #E8A426" : "1px solid #EDEAE3", background: filterBrand === k.nama ? "#FBF0D9" : "#fff" }}
+            >
+              <p style={{ fontSize: 11.5, color: "#9CA0A6", margin: "0 0 6px", fontWeight: 600 }}>{k.nama} <span style={{ fontWeight: 500 }}>({k.jumlahProduk} produk)</span></p>
+              <p className="disp" style={{ fontSize: 22, fontWeight: 700, color: "#24272B", margin: "0 0 2px" }}>{rupiah(k.omzet)}</p>
+              <p style={{ fontSize: 12, color: "#6B6F75", margin: 0 }}>{k.qty.toLocaleString("id-ID")} pcs terjual</p>
+            </Card>
+          ))}
+        </div>
+      )}
+      {filterBrand && (
+        <p style={{ fontSize: 12.5, color: "#6B6F75", margin: "0 0 12px" }}>
+          Menampilkan: <b>{filterBrand}</b> -{" "}
+          <button onClick={() => setFilterBrand("")} style={{ background: "none", border: "none", padding: 0, color: "#2C5985", fontWeight: 700, fontSize: 12.5, cursor: "pointer" }}>Tampilkan semua</button>
+        </p>
+      )}
+
       {loading ? <LoadingState /> : (
       <Card style={{ padding: 0, overflow: "hidden" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
@@ -4192,7 +4233,7 @@ function BarangTerlarisPage({ token }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {rowsTampil.map((r) => (
               <tr key={r.product_id} style={{ borderTop: "1px solid #EDEAE3" }}>
                 <td style={{ padding: "12px 14px", fontWeight: 700, color: "#B8860B" }}>#{r.peringkat}</td>
                 <td style={{ padding: "12px 14px", fontWeight: 600 }}>{r.nama}</td>
@@ -4203,7 +4244,7 @@ function BarangTerlarisPage({ token }) {
             ))}
           </tbody>
         </table>
-        {rows.length === 0 && <EmptyState text="Belum ada data penjualan di periode ini." />}
+        {rowsTampil.length === 0 && <EmptyState text="Belum ada data penjualan di periode ini." />}
       </Card>
       )}
     </div>
