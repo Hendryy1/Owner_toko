@@ -4132,6 +4132,7 @@ function BarangTerlarisPage({ token }) {
   const [filterBulan, setFilterBulan] = useState(now.getMonth() + 1); // 0 = semua bulan
   const [filterTahun, setFilterTahun] = useState(now.getFullYear());
   const [filterBrand, setFilterBrand] = useState(""); // klik kartu brand untuk filter
+  const [itemLokasi, setItemLokasi] = useState([]); // [{prov, brand, qty, omzet}] untuk kartu lokasi penjualan
 
   async function load() {
     setLoading(true);
@@ -4161,6 +4162,23 @@ function BarangTerlarisPage({ token }) {
         prods.forEach((p) => { brandMap[p.id] = (p.brand || "").trim(); });
       } catch (e) { brandMap = {}; }
       setRows(hasil.map((r) => ({ ...r, brand: brandMap[r.product_id] || "Tanpa Brand" })));
+
+      // Lokasi penjualan: provinsi toko pembeli, nota yang tidak ditolak/diretur
+      try {
+        const flat = [];
+        for (let off = 0; off < 20000; off += 1000) {
+          const batch = await supabaseFetch(token, `orders?select=id,status,alasan_retur,clients(provinsi),order_items(qty,subtotal_setelah_diskon,products(brand))&tanggal=gte.${awalTahun}&tanggal=lt.${akhirStr}&order=id&limit=1000&offset=${off}`);
+          batch.forEach((o) => {
+            if (o.status === "ditolak" || o.status === "diretur" || o.alasan_retur) return;
+            const prov = (o.clients?.provinsi || "").trim().toLowerCase();
+            (o.order_items || []).forEach((it) => {
+              flat.push({ prov, brand: (it.products?.brand || "").trim() || "Tanpa Brand", qty: Number(it.qty || 0), omzet: Number(it.subtotal_setelah_diskon || 0) });
+            });
+          });
+          if (batch.length < 1000) break;
+        }
+        setItemLokasi(flat);
+      } catch (e) { setItemLokasi([]); }
     } catch (e) { setError(e.message); }
     setLoading(false);
   }
@@ -4177,6 +4195,14 @@ function BarangTerlarisPage({ token }) {
     acc[b].jumlahProduk += 1;
     return acc;
   }, {})).sort((a, b) => b.omzet - a.omzet);
+  const LOKASI = [
+    { nama: "Riau", cocok: ["riau"] },
+    { nama: "Sumatera Barat", cocok: ["sumatera barat", "sumbar"] },
+  ];
+  const ringkasLokasi = LOKASI.map((l) => {
+    const items = itemLokasi.filter((it) => l.cocok.includes(it.prov) && (!filterBrand || it.brand === filterBrand));
+    return { nama: l.nama, qty: items.reduce((a, it) => a + it.qty, 0), omzet: items.reduce((a, it) => a + it.omzet, 0) };
+  });
   const rowsTampil = (filterBrand ? rows.filter((r) => r.brand === filterBrand) : rows)
     .slice().sort((x, y) => Number(y.total_omzet || 0) - Number(x.total_omzet || 0))
     .map((r, i) => ({ ...r, peringkat: i + 1 }));
@@ -4212,6 +4238,17 @@ function BarangTerlarisPage({ token }) {
               <p style={{ fontSize: 11.5, color: "#9CA0A6", margin: "0 0 6px", fontWeight: 600 }}>{k.nama} <span style={{ fontWeight: 500 }}>({k.jumlahProduk} produk)</span></p>
               <p className="disp" style={{ fontSize: 22, fontWeight: 700, color: "#24272B", margin: "0 0 2px" }}>{rupiah(k.omzet)}</p>
               <p style={{ fontSize: 12, color: "#6B6F75", margin: 0 }}>{k.qty.toLocaleString("id-ID")} pcs terjual</p>
+            </Card>
+          ))}
+        </div>
+      )}
+      {!loading && (
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
+          {ringkasLokasi.map((l) => (
+            <Card key={l.nama} style={{ display: "inline-block", padding: "10px 14px", background: "#F7F5F1" }}>
+              <p style={{ fontSize: 11, color: "#9CA0A6", margin: "0 0 3px", fontWeight: 700 }}>📍 {l.nama}{filterBrand ? ` - ${filterBrand}` : ""}</p>
+              <p className="disp" style={{ fontSize: 16, fontWeight: 700, color: "#24272B", margin: "0 0 1px" }}>{rupiah(l.omzet)}</p>
+              <p style={{ fontSize: 11.5, color: "#6B6F75", margin: 0 }}>{l.qty.toLocaleString("id-ID")} pcs</p>
             </Card>
           ))}
         </div>
