@@ -1226,7 +1226,7 @@ function OwnerDashboardInner() {
         {page === "calendar" && <CalendarPage token={token} />}
         {page === "orders" && <OrdersPage token={token} />}
         {page === "review_stok_kurang" && <ReviewStokKurangPage token={token} userId={profile?.id} />}
-        {page === "konfirmasi_bayar" && <KonfirmasiPembayaranPage token={token} />}
+        {page === "konfirmasi_bayar" && <KonfirmasiPembayaranPage token={token} role={profile?.role} />}
         {page === "laporan_pesanan" && <LaporanPesananPage token={token} />}
         {page === "laporan_performa" && <LaporanPerformaPage token={token} />}
         {page === "log_aktivitas" && <LogAktivitasPage token={token} />}
@@ -7488,7 +7488,7 @@ function RiwayatBayarModal({ token, order, total, riwayat, onClose, onUpdate }) 
 // ============================================================
 // KONFIRMASI PEMBAYARAN
 // ============================================================
-function KonfirmasiPembayaranPage({ token }) {
+function KonfirmasiPembayaranPage({ token, role }) {
   const [loading, setLoading] = useState(true);
   const [orders, setOrders] = useState([]);
   const [error, setError] = useState("");
@@ -7499,6 +7499,31 @@ function KonfirmasiPembayaranPage({ token }) {
   const [refundMetodeTerpilih, setRefundMetodeTerpilih] = useState(null); // "saldo" | "manual" | null
   const [viewingRetur, setViewingRetur] = useState(null);
   const [processingReturId, setProcessingReturId] = useState(null);
+
+  // Saklar Pengecekan Dokumen (nota_settings.cek_dokumen_aktif, berlaku untuk semua staff).
+  // OFF = Owner bisa langsung "Selesaikan Pesanan" walau dokumen belum lengkap di-upload.
+  const [cekDokumenAktif, setCekDokumenAktif] = useState(true);
+  const [cekDokumenSettingId, setCekDokumenSettingId] = useState(null);
+  const [cekDokumenKolomAda, setCekDokumenKolomAda] = useState(true);
+  const [savingCekDokumen, setSavingCekDokumen] = useState(false);
+  useEffect(() => {
+    supabaseFetch(token, "nota_settings?select=id,cek_dokumen_aktif&limit=1")
+      .then((rows) => {
+        if (rows && rows[0]) { setCekDokumenSettingId(rows[0].id); setCekDokumenAktif(rows[0].cek_dokumen_aktif !== false); }
+      })
+      .catch(() => { setCekDokumenKolomAda(false); setCekDokumenAktif(true); }); // kolom belum dibuat -> tetap dicek seperti biasa
+  }, []);
+  async function ubahSaklarCekDokumen() {
+    if (!cekDokumenSettingId) return;
+    const baru = !cekDokumenAktif;
+    if (!confirm(baru ? "Aktifkan lagi Pengecekan Dokumen? Pesanan hanya bisa diselesaikan kalau semua dokumen sudah di-upload." : "Matikan Pengecekan Dokumen? Anda bisa langsung menyelesaikan pesanan walau dokumen belum lengkap.")) return;
+    setSavingCekDokumen(true);
+    try {
+      await supabaseFetch(token, `nota_settings?id=eq.${cekDokumenSettingId}`, { method: "PATCH", prefer: "return=minimal", body: JSON.stringify({ cek_dokumen_aktif: baru }) });
+      setCekDokumenAktif(baru);
+    } catch (e) { alert("Gagal mengubah saklar: " + e.message); }
+    setSavingCekDokumen(false);
+  }
 
   async function load() {
     setLoading(true);
@@ -7639,6 +7664,20 @@ function KonfirmasiPembayaranPage({ token }) {
     <div>
       <PageHeader title="Review Pengiriman" subtitle={`${perluReviewCod.length} pesanan perlu direview`} onRefresh={load} refreshing={loading} />
 
+      {role === "owner" && (
+        <Card style={{ marginBottom: 14, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <p style={{ fontSize: 13, fontWeight: 800, margin: 0 }}>Pengecekan Dokumen: <span style={{ color: cekDokumenAktif ? "#28685D" : "#C0392B" }}>{cekDokumenAktif ? "AKTIF" : "DIMATIKAN"}</span></p>
+            <p style={{ fontSize: 11.5, color: "#6B6F75", margin: "2px 0 0" }}>{cekDokumenKolomAda ? (cekDokumenAktif ? "Pesanan hanya bisa diselesaikan kalau semua dokumen sudah di-upload." : "Pesanan bisa langsung diselesaikan walau dokumen belum lengkap.") : "Jalankan cek_dokumen_on_off.sql di Supabase dulu untuk memakai saklar ini."}</p>
+          </div>
+          {cekDokumenKolomAda && cekDokumenSettingId && (
+            <button onClick={ubahSaklarCekDokumen} disabled={savingCekDokumen} style={{ padding: "9px 16px", borderRadius: 9, border: "none", background: cekDokumenAktif ? "#C0392B" : "#28685D", color: "#fff", fontWeight: 700, fontSize: 12.5, cursor: "pointer" }}>
+              {savingCekDokumen ? "Menyimpan..." : cekDokumenAktif ? "Matikan Pengecekan" : "Aktifkan Pengecekan"}
+            </button>
+          )}
+        </Card>
+      )}
+
       {returReviewList.length > 0 && (
         <>
           <h2 className="disp" style={{ fontSize: 17, fontWeight: 700, color: "#C0392B", margin: "0 0 12px" }}>Review Retur ({returReviewList.length})</h2>
@@ -7670,9 +7709,10 @@ function KonfirmasiPembayaranPage({ token }) {
             const total = (o.order_items || []).reduce((sum, it) => sum + Number(it.subtotal_setelah_diskon || 0), 0);
             const kotaTujuanAsli = o.tujuan_kota || o.clients?.kota;
             const isPekanbaru = !!(kotaTujuanAsli && kotaTujuanAsli.trim().toLowerCase().includes("pekanbaru"));
-            const docsLengkap = o.metode_bayar === "cod"
+            const docsLengkapAsli = o.metode_bayar === "cod"
               ? !!o.bukti_barang_sampai_url && !!o.bukti_nota_ttd_url && !!o.bukti_nota_cod_url && !!o.bukti_cash_cod_url
               : !!o.bukti_barang_sampai_url && !!o.bukti_nota_ttd_url;
+            const docsLengkap = !cekDokumenAktif || docsLengkapAsli;
             return (
               <Card key={o.id} style={{ marginBottom: 12 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
@@ -7742,7 +7782,8 @@ function KonfirmasiPembayaranPage({ token }) {
               { label: "Bukti Barang Sampai", url: o.bukti_barang_sampai_url },
               { label: "Nota TTD Penerima", url: o.bukti_nota_ttd_url },
             ];
-        const docsLengkap = dokumen.every((d) => !!d.url);
+        const docsLengkapAsli = dokumen.every((d) => !!d.url);
+        const docsLengkap = !cekDokumenAktif || docsLengkapAsli;
         return (
           <div style={{ position: "fixed", inset: 0, background: "rgba(36,39,43,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 200, padding: 20 }}>
             <div style={{ background: "#fff", borderRadius: 16, width: "100%", maxWidth: 520, maxHeight: "88vh", overflowY: "auto", padding: 26 }}>
@@ -7800,6 +7841,14 @@ function KonfirmasiPembayaranPage({ token }) {
                 </div>
               )}
 
+              {!cekDokumenAktif && !docsLengkapAsli && (
+                <div style={{ display: "flex", gap: 8, alignItems: "flex-start", background: "#FBF0D9", borderRadius: 10, padding: 12, marginBottom: 16 }}>
+                  <AlertCircle size={15} color="#8A6A1A" style={{ flexShrink: 0, marginTop: 1 }} />
+                  <p style={{ fontSize: 12, color: "#8A6A1A", margin: 0, fontWeight: 600, lineHeight: 1.5 }}>
+                    Pengecekan dokumen sedang dimatikan - dokumen belum lengkap, tapi pesanan tetap bisa diselesaikan.
+                  </p>
+                </div>
+              )}
               {!docsLengkap && (
                 <div style={{ display: "flex", gap: 8, alignItems: "flex-start", background: "#FBEAEA", borderRadius: 10, padding: 12, marginBottom: 16 }}>
                   <AlertCircle size={15} color="#C0392B" style={{ flexShrink: 0, marginTop: 1 }} />
