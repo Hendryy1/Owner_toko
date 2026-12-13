@@ -5729,6 +5729,9 @@ function PricelistPage({ token }) {
   const [cari, setCari] = useState("");
   const [riwayat, setRiwayat] = useState(null);
   const [provBaru, setProvBaru] = useState("");
+  const [cashRows, setCashRows] = useState([]); // semua baris harga_cash_produk (provinsi "" = default)
+  const [cashDraft, setCashDraft] = useState({}); // product_id -> harga cash (string) untuk cakupan yang dipilih
+  const [cashTabelAda, setCashTabelAda] = useState(true);
 
   const str = (v) => (v === null || v === undefined ? "" : String(v));
   const norm = (t) => String(t ?? "").trim().toLowerCase();
@@ -5751,8 +5754,15 @@ function PricelistPage({ token }) {
         (kt || []).forEach((r) => { m[r.product_id] = (m[r.product_id] || 0) + 1; });
         setKotaAda(m);
       } catch (e) { setKotaAda({}); }
+      await loadCash();
     } catch (e) { setError(e.message); }
     setLoading(false);
+  }
+  async function loadCash() {
+    try {
+      const cr = await supabaseFetch(token, "harga_cash_produk?select=id,product_id,provinsi,harga&limit=20000");
+      setCashRows(cr || []); setCashTabelAda(true);
+    } catch (e) { setCashRows([]); setCashTabelAda(false); }
   }
   useEffect(() => { loadAwal(); }, []);
 
@@ -5768,10 +5778,30 @@ function PricelistPage({ token }) {
   }
   useEffect(() => { loadProv(pilih); }, [pilih]);
 
+  // Harga Cash: provinsi "" = default semua wilayah. Kosong = toko bayar cash/COD ikut harga Kredit.
+  const cashScope = pilih ? norm(pilih) : "";
+  const cashEx = {}, cashDefault = {};
+  cashRows.forEach((r) => { if (norm(r.provinsi) === cashScope) cashEx[r.product_id] = r; if (norm(r.provinsi) === "") cashDefault[r.product_id] = r; });
+  useEffect(() => {
+    const d = {};
+    cashRows.forEach((r) => { if (norm(r.provinsi) === cashScope) d[r.product_id] = str(r.harga); });
+    setCashDraft(d);
+  }, [pilih, cashRows]);
+  const cashAwalStr = (id) => (cashEx[id] ? str(cashEx[id].harga) : "");
+  const cashDraftStr = (id) => cashDraft[id] ?? "";
+  const cashBerubah = (id) => cashDraftStr(id) !== cashAwalStr(id);
+  // Harga cash efektif untuk cakupan terpilih: isian > harga cash default > null (ikut Kredit)
+  const cashEfektif = (p) => {
+    const d = cashDraftStr(p.id);
+    if (d !== "" && !isNaN(Number(d))) return Number(d);
+    if (pilih && cashDefault[p.id]) return Number(cashDefault[p.id].harga);
+    return null;
+  };
+
   const hargaDraft = (id) => draft[id] ?? "";
   const awalStr = (id) => (existing[id] ? str(existing[id].harga) : "");
   const adaBerubah = (id) => hargaDraft(id) !== awalStr(id);
-  const jumlahBerubah = produk.filter((p) => adaBerubah(p.id)).length;
+  const jumlahBerubah = produk.filter((p) => adaBerubah(p.id) || cashBerubah(p.id)).length;
   const hargaEfektif = (p) => (pilih && hargaDraft(p.id) !== "" ? Number(hargaDraft(p.id)) : Number(p.harga_jual || 0));
   const diskonDari = (p, harga) => (Number(p.harga_asli) > 0 ? Math.round((1 - harga / Number(p.harga_asli)) * 1000) / 10 : null);
 
@@ -5803,7 +5833,6 @@ function PricelistPage({ token }) {
   }
 
   async function simpan() {
-    if (!pilih) return;
     setSaving(true); setError(""); setInfo("");
     try {
       const baru = [], ubah = [], hapus = [], log = [];
@@ -5824,8 +5853,24 @@ function PricelistPage({ token }) {
         try { await supabaseFetch(token, "pricelist_riwayat", { method: "POST", prefer: "return=minimal", body: JSON.stringify(log) }); }
         catch (e) { setError("Harga tersimpan, tetapi riwayat gagal dicatat (sudah jalankan buat_tabel_pricelist_riwayat.sql?): " + e.message); }
       }
+      // Harga Cash (tabel harga_cash_produk)
+      const cBaru = [], cUbah = [], cHapus = [];
+      const provCash = pilih ? (Object.values(cashEx)[0]?.provinsi || pilih.trim()) : "";
+      produk.forEach((p) => {
+        if (!cashBerubah(p.id)) return;
+        const ex = cashEx[p.id], d = cashDraftStr(p.id);
+        if (d === "") { if (ex) cHapus.push(ex); return; }
+        const h = Number(d);
+        if (isNaN(h) || h < 0) throw new Error(`Harga cash ${p.kode} tidak valid.`);
+        if (ex) cUbah.push({ ex, h }); else cBaru.push({ product_id: p.id, provinsi: provCash, harga: h });
+      });
+      if (cBaru.length) await supabaseFetch(token, "harga_cash_produk?on_conflict=product_id,provinsi", { method: "POST", prefer: "resolution=merge-duplicates,return=minimal", body: JSON.stringify(cBaru) });
+      for (const u of cUbah) await supabaseFetch(token, `harga_cash_produk?id=eq.${u.ex.id}`, { method: "PATCH", prefer: "return=minimal", body: JSON.stringify({ harga: u.h, updated_at: new Date().toISOString() }) });
+      for (const h of cHapus) await supabaseFetch(token, `harga_cash_produk?id=eq.${h.id}`, { method: "DELETE", prefer: "return=minimal" });
       await loadProv(pilih);
-      setInfo(`Tersimpan: ${baru.length} harga baru, ${ubah.length} diubah, ${hapus.length} dikembalikan ke default.`);
+      await loadCash();
+      const cashTotal = cBaru.length + cUbah.length + cHapus.length;
+      setInfo(`Tersimpan: Kredit ${baru.length} baru, ${ubah.length} diubah, ${hapus.length} kembali ke default.${cashTotal ? ` Cash ${cBaru.length} baru, ${cUbah.length} diubah, ${cHapus.length} dikosongkan.` : ""}`);
     } catch (e) { setError(e.message); }
     setSaving(false);
   }
@@ -5882,25 +5927,27 @@ function PricelistPage({ token }) {
       const otomatisLusin = String(p.satuan || "").trim().toLowerCase() === "pcs" && minP > 0 && minP % 12 === 0
         ? { isi: isiP > 0 && isiP % 12 === 0 ? isiP / 12 : (p.isi_per_koli || "-"), min: minP / 12, satuan: "Lusin" } : null;
       const o = TAMPIL_CETAK[String(p.kode || "").toUpperCase()] || otomatisLusin || {};
-      return `<tr><td>${p.kode}</td><td>${p.nama}</td><td>${o.isi ?? (p.isi_per_koli || "-")}</td><td>${o.min ?? (p.minimal_order || 1)}</td><td>${o.satuan ?? (p.satuan || "")}</td><td>${hargaLusinTeks(h, o.satuan ?? p.satuan, o.min ?? p.minimal_order)}</td><td><b>${rupiah(h)}</b></td></tr>`;
+      const hc = cashEfektif(p);
+      return `<tr><td>${p.kode}</td><td>${p.nama}</td><td>${o.isi ?? (p.isi_per_koli || "-")}</td><td>${o.min ?? (p.minimal_order || 1)}</td><td>${o.satuan ?? (p.satuan || "")}</td><td>${hargaLusinTeks(h, o.satuan ?? p.satuan, o.min ?? p.minimal_order)}</td><td><b>${rupiah(hc ?? h)}</b></td><td><b>${rupiah(h)}</b></td></tr>`;
     }).join("");
     w.document.write(`<html><head><title>${judul}</title><style>body{font-family:Arial,sans-serif;font-size:11px;padding:20px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:center;vertical-align:middle}th{background:#eee}h2{margin:4px 0}@page{margin:12mm}</style></head><body>
       <h2>PT INDO GARUDA ABADI</h2><h2>${judul}</h2><p>Berlaku per ${tgl}</p>
-      <table><thead><tr><th>Kode</th><th>Nama Barang</th><th>Isi/Koli</th><th>Min Order</th><th>Satuan</th><th>Harga/Lusin</th><th>Harga Kredit/pcs</th></tr></thead><tbody>${tr}</tbody></table>
+      <table><thead><tr><th>Kode</th><th>Nama Barang</th><th>Isi/Koli</th><th>Min Order</th><th>Satuan</th><th>Harga/Lusin</th><th>Harga Cash/pcs</th><th>Harga Kredit/pcs</th></tr></thead><tbody>${tr}</tbody></table>
       <script>window.onload=function(){window.print()}<\/script></body></html>`);
     w.document.close();
   }
   function salinTeks() {
     const baris = tampil.map((p) => {
       const h = hargaEfektif(p), dk = diskonDari(p, h);
-      return `${p.kode} ${p.nama}: ${rupiah(h)}/${p.satuan || "pcs"}${dk !== null && dk > 0 ? ` (diskon ${dk}%)` : ""}`;
+      const hc = cashEfektif(p);
+      return `${p.kode} ${p.nama}: ${hc !== null ? `Cash ${rupiah(hc)} / Kredit ${rupiah(h)}` : rupiah(h)}/${p.satuan || "pcs"}${dk !== null && dk > 0 ? ` (diskon ${dk}%)` : ""}`;
     }).join("\n");
     navigator.clipboard?.writeText(`*${judul}* - PT Indo Garuda Abadi\n\n${baris}`).then(() => setInfo("Teks pricelist disalin, tinggal tempel di WhatsApp.")).catch(() => alert("Gagal menyalin."));
   }
 
   return (
     <div>
-      <PageHeader title="Pricelist" subtitle="Harga jual semua item. Pilih provinsi untuk mengatur harga khusus; yang dikosongkan ikut harga default (menu Product)." onRefresh={loadAwal} refreshing={loading} />
+      <PageHeader title="Pricelist" subtitle="Harga Cash (Transfer/COD) dan Harga Kredit (Tempo) semua item. Pilih provinsi untuk harga khusus; yang dikosongkan ikut harga default." onRefresh={loadAwal} refreshing={loading} />
       {error && <div style={{ color: "#C0392B", marginBottom: 10, fontSize: 13 }}>{error}</div>}
       {info && <div style={{ color: "#28685D", background: "#D8E9E6", padding: "8px 12px", borderRadius: 9, marginBottom: 10, fontSize: 13 }}>{info}</div>}
       {loading ? <LoadingState /> : (
@@ -5931,11 +5978,21 @@ function PricelistPage({ token }) {
               </button>
             </div>
           )}
+          {!pilih && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12, padding: 10, background: "#F7F5F1", borderRadius: 10 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 700 }}>Harga Cash default:</span>
+              <span style={{ fontSize: 12, color: "#6B6F75" }}>isi kolom Harga Cash/pcs lalu klik Simpan. Dipakai toko yang bayar Transfer atau COD; kosong = ikut Harga Kredit.</span>
+              <button onClick={simpan} disabled={saving || jumlahBerubah === 0 || !cashTabelAda} style={{ marginLeft: "auto", padding: "9px 18px", borderRadius: 9, border: "none", background: jumlahBerubah === 0 ? "#D9D5CB" : "#E8A426", color: "#24272B", fontWeight: 800, cursor: jumlahBerubah === 0 ? "default" : "pointer" }}>
+                {saving ? "Menyimpan..." : `Simpan (${jumlahBerubah} berubah)`}
+              </button>
+            </div>
+          )}
+          {!cashTabelAda && <div style={{ color: "#8A6A1A", background: "#FBF0D9", padding: "8px 12px", borderRadius: 9, marginBottom: 10, fontSize: 12.5 }}>Kolom Harga Cash belum aktif: jalankan buat_tabel_harga_cash.sql di Supabase dulu.</div>}
           <Card style={{ padding: 0, overflow: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
               <thead>
                 <tr style={{ background: "#F7F5F1" }}>
-                  {["Kode", "Nama Barang", "Isi/Koli", "Min Order", "Satuan", "Harga/Lusin", "Harga Asli/pcs", "Harga Kredit/pcs (Default)", ...(pilih ? ["Harga Kredit/pcs " + pilih, "Diskon %"] : ["Diskon %"])].map((h) => (
+                  {["Kode", "Nama Barang", "Isi/Koli", "Min Order", "Satuan", "Harga/Lusin", "Harga Asli/pcs", "Harga Cash/pcs" + (pilih ? " " + pilih : " (Default)"), "Harga Kredit/pcs (Default)", ...(pilih ? ["Harga Kredit/pcs " + pilih, "Diskon %"] : ["Diskon %"])].map((h) => (
                     <th key={h} style={{ padding: "10px 12px", textAlign: "left", fontSize: 11, color: "#6B6F75", whiteSpace: "nowrap" }}>{h}</th>
                   ))}
                 </tr>
@@ -5959,6 +6016,11 @@ function PricelistPage({ token }) {
                       <td style={{ padding: "8px 12px", color: "#6B6F75" }}>{p.satuan}</td>
                       <td style={{ padding: "8px 12px", fontWeight: 600 }}>{hargaLusinTeks(h, p.satuan, p.minimal_order)}</td>
                       <td style={{ padding: "8px 12px", color: "#6B6F75" }}>{Number(p.harga_asli) > 0 ? rupiah(p.harga_asli) : "-"}</td>
+                      <td style={{ padding: "6px 12px" }}>
+                        <input type="number" min="0" disabled={!cashTabelAda} value={cashDraftStr(p.id)} onChange={(e) => setCashDraft((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                          placeholder={pilih && cashDefault[p.id] ? String(cashDefault[p.id].harga) : "ikut Kredit"} style={{ ...fieldStyle, width: 110, borderColor: cashBerubah(p.id) ? "#E8A426" : "#E4E1DA" }} />
+                        {p.harga_modal && cashDraftStr(p.id) !== "" && Number(cashDraftStr(p.id)) < Number(p.harga_modal) && <span style={{ marginLeft: 6, fontSize: 10, color: "#C0392B", fontWeight: 800 }}>DI BAWAH MODAL</span>}
+                      </td>
                       <td style={{ padding: "8px 12px", fontWeight: 600 }}>{rupiah(p.harga_jual)}</td>
                       {pilih ? (
                         <>
