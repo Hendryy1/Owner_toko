@@ -5898,6 +5898,9 @@ function PricelistPage({ token }) {
   const tampil = produk
     .filter((p) => !q || `${p.kode} ${p.nama} ${p.brand || ""}`.toLowerCase().includes(q))
     .sort((x, y) => {
+      // Produk Win Win (kode SKU diawali "WIN") selalu di paling akhir
+      const isWW = (p) => /^\s*win/i.test(String(p.kode || "")) ? 1 : 0;
+      if (isWW(x) !== isWW(y)) return isWW(x) - isWW(y);
       const ax = angkaKode(x.kode), ay = angkaKode(y.kode);
       if (ax !== ay) return ax < ay ? -1 : 1;
       return String(x.kode || "").localeCompare(String(y.kode || ""), undefined, { numeric: true });
