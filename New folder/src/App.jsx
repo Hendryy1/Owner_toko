@@ -5928,11 +5928,11 @@ function PricelistPage({ token }) {
         ? { isi: isiP > 0 && isiP % 12 === 0 ? isiP / 12 : (p.isi_per_koli || "-"), min: minP / 12, satuan: "Lusin" } : null;
       const o = TAMPIL_CETAK[String(p.kode || "").toUpperCase()] || otomatisLusin || {};
       const hc = cashEfektif(p);
-      return `<tr><td>${p.kode}</td><td>${p.nama}</td><td>${o.isi ?? (p.isi_per_koli || "-")}</td><td>${o.min ?? (p.minimal_order || 1)}</td><td>${o.satuan ?? (p.satuan || "")}</td><td>${hargaLusinTeks(h, o.satuan ?? p.satuan, o.min ?? p.minimal_order)}</td><td><b>${rupiah(hc ?? h)}</b></td><td><b>${rupiah(h)}</b></td></tr>`;
+      return `<tr><td>${p.kode}</td><td>${p.nama}</td><td>${o.isi ?? (p.isi_per_koli || "-")}</td><td>${o.min ?? (p.minimal_order || 1)}</td><td>${o.satuan ?? (p.satuan || "")}</td><td>${hargaLusinTeks(hc ?? h, o.satuan ?? p.satuan, o.min ?? p.minimal_order)}</td><td><b>${rupiah(hc ?? h)}</b></td><td><b>${rupiah(h)}</b></td></tr>`;
     }).join("");
     w.document.write(`<html><head><title>${judul}</title><style>body{font-family:Arial,sans-serif;font-size:11px;padding:20px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:center;vertical-align:middle}th{background:#eee}h2{margin:4px 0}@page{margin:12mm}</style></head><body>
       <h2>PT INDO GARUDA ABADI</h2><h2>${judul}</h2><p>Berlaku per ${tgl}</p>
-      <table><thead><tr><th>Kode</th><th>Nama Barang</th><th>Isi/Koli</th><th>Min Order</th><th>Satuan</th><th>Harga/Lusin</th><th>Harga Cash/pcs</th><th>Harga Kredit/pcs</th></tr></thead><tbody>${tr}</tbody></table>
+      <table><thead><tr><th>Kode</th><th>Nama Barang</th><th>Isi/Koli</th><th>Min Order</th><th>Satuan</th><th>Harga Cash/Lusin</th><th>Harga Cash/pcs</th><th>Harga Kredit/pcs</th></tr></thead><tbody>${tr}</tbody></table>
       <script>window.onload=function(){window.print()}<\/script></body></html>`);
     w.document.close();
   }
@@ -5992,7 +5992,7 @@ function PricelistPage({ token }) {
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
               <thead>
                 <tr style={{ background: "#F7F5F1" }}>
-                  {["Kode", "Nama Barang", "Isi/Koli", "Min Order", "Satuan", "Harga/Lusin", "Harga Asli/pcs", "Harga Cash/pcs" + (pilih ? " " + pilih : " (Default)"), "Harga Kredit/pcs (Default)", ...(pilih ? ["Harga Kredit/pcs " + pilih, "Diskon %"] : ["Diskon %"])].map((h) => (
+                  {["Kode", "Nama Barang", "Isi/Koli", "Min Order", "Satuan", "Harga Cash/Lusin", "Harga Asli/pcs", "Harga Cash/pcs" + (pilih ? " " + pilih : " (Default)"), "Harga Kredit/pcs (Default)", ...(pilih ? ["Harga Kredit/pcs " + pilih, "Diskon %"] : ["Diskon %"])].map((h) => (
                     <th key={h} style={{ padding: "10px 12px", textAlign: "left", fontSize: 11, color: "#6B6F75", whiteSpace: "nowrap" }}>{h}</th>
                   ))}
                 </tr>
@@ -6014,7 +6014,7 @@ function PricelistPage({ token }) {
                           style={{ ...fieldStyle, width: 70 }} />
                       </td>
                       <td style={{ padding: "8px 12px", color: "#6B6F75" }}>{p.satuan}</td>
-                      <td style={{ padding: "8px 12px", fontWeight: 600 }}>{hargaLusinTeks(h, p.satuan, p.minimal_order)}</td>
+                      <td style={{ padding: "8px 12px", fontWeight: 600 }}>{hargaLusinTeks(cashEfektif(p) ?? h, p.satuan, p.minimal_order)}</td>
                       <td style={{ padding: "8px 12px", color: "#6B6F75" }}>{Number(p.harga_asli) > 0 ? rupiah(p.harga_asli) : "-"}</td>
                       <td style={{ padding: "6px 12px" }}>
                         <input type="number" min="0" disabled={!cashTabelAda} value={cashDraftStr(p.id)} onChange={(e) => setCashDraft((prev) => ({ ...prev, [p.id]: e.target.value }))}
