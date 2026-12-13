@@ -5886,7 +5886,7 @@ function PricelistPage({ token }) {
     }).join("");
     w.document.write(`<html><head><title>${judul}</title><style>body{font-family:Arial,sans-serif;font-size:11px;padding:20px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:center;vertical-align:middle}th{background:#eee}h2{margin:4px 0}@page{margin:12mm}</style></head><body>
       <h2>PT INDO GARUDA ABADI</h2><h2>${judul}</h2><p>Berlaku per ${tgl}</p>
-      <table><thead><tr><th>Kode</th><th>Nama Barang</th><th>Isi/Koli</th><th>Min Order</th><th>Satuan</th><th>Harga/Lusin</th><th>Harga Jual/pcs</th></tr></thead><tbody>${tr}</tbody></table>
+      <table><thead><tr><th>Kode</th><th>Nama Barang</th><th>Isi/Koli</th><th>Min Order</th><th>Satuan</th><th>Harga/Lusin</th><th>Harga Kredit/pcs</th></tr></thead><tbody>${tr}</tbody></table>
       <script>window.onload=function(){window.print()}<\/script></body></html>`);
     w.document.close();
   }
@@ -5935,7 +5935,7 @@ function PricelistPage({ token }) {
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
               <thead>
                 <tr style={{ background: "#F7F5F1" }}>
-                  {["Kode", "Nama Barang", "Isi/Koli", "Min Order", "Satuan", "Harga/Lusin", "Harga Asli/pcs", "Harga Jual/pcs (Default)", ...(pilih ? ["Harga Jual/pcs " + pilih, "Diskon %"] : ["Diskon %"])].map((h) => (
+                  {["Kode", "Nama Barang", "Isi/Koli", "Min Order", "Satuan", "Harga/Lusin", "Harga Asli/pcs", "Harga Kredit/pcs (Default)", ...(pilih ? ["Harga Kredit/pcs " + pilih, "Diskon %"] : ["Diskon %"])].map((h) => (
                     <th key={h} style={{ padding: "10px 12px", textAlign: "left", fontSize: 11, color: "#6B6F75", whiteSpace: "nowrap" }}>{h}</th>
                   ))}
                 </tr>
@@ -5984,7 +5984,7 @@ function PricelistPage({ token }) {
             </table>
             {tampil.length === 0 && <EmptyState text="Tidak ada produk." />}
           </Card>
-          <p style={{ fontSize: 11.5, color: "#9CA0A6", marginTop: 8 }}>Kotak kuning = belum disimpan. Kosong = ikut harga default. Diskon = selisih Harga Asli ke Harga Jual; ubah diskon untuk menghitung harga otomatis.{!pilih && " Harga default dan harga asli diubah di menu Product."} Aplikasi toko memakai harga kota lebih dulu kalau ada.</p>
+          <p style={{ fontSize: 11.5, color: "#9CA0A6", marginTop: 8 }}>Kotak kuning = belum disimpan. Kosong = ikut harga default. Diskon = selisih Harga Asli ke Harga Kredit; ubah diskon untuk menghitung harga otomatis.{!pilih && " Harga default dan harga asli diubah di menu Product."} Aplikasi toko memakai harga kota lebih dulu kalau ada.</p>
         </>
       )}
       {riwayat && (
