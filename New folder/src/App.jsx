@@ -5922,7 +5922,7 @@ function PricelistPage({ token }) {
     const tgl = new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric", timeZone: "Asia/Jakarta" });
     // Penyesuaian tampilan KHUSUS hasil cetak (data produk tidak diubah)
     const TAMPIL_CETAK = { SP138: { isi: 4, min: 1, satuan: "Lusin" } };
-    const tr = tampil.map((p) => {
+    const barisProduk = (p) => {
       const h = hargaEfektif(p);
       // Aturan otomatis: satuan pcs & min order kelipatan 12 -> dicetak dalam Lusin
       // (min order / 12, isi/koli / 12 kalau habis dibagi 12, satuan Lusin). Contoh: min 24 -> 2, isi 48 -> 4.
@@ -5932,8 +5932,18 @@ function PricelistPage({ token }) {
       const o = TAMPIL_CETAK[String(p.kode || "").toUpperCase()] || otomatisLusin || {};
       const hc = cashEfektif(p);
       return `<tr><td>${p.kode}</td><td>${p.nama}</td><td>${o.isi ?? (p.isi_per_koli || "-")}</td><td>${o.min ?? (p.minimal_order || 1)}</td><td>${o.satuan ?? (p.satuan || "")}</td><td>${hargaLusinTeks(hc ?? h, o.satuan ?? p.satuan, o.min ?? p.minimal_order)}</td><td><b>${rupiah(hc ?? h)}</b></td><td><b>${rupiah(h)}</b></td></tr>`;
-    }).join("");
-    w.document.write(`<html><head><title>${judul}</title><style>body{font-family:Arial,sans-serif;font-size:11px;padding:20px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:center;vertical-align:middle}th{background:#eee}h2{margin:4px 0}@page{margin:12mm}</style></head><body>
+    };
+    // Kelompokkan per BRAND: baris judul brand (mis. KOZEL), lalu SKU brand itu di bawahnya.
+    // Urutan brand mengikuti kemunculan pertama di daftar terurut; urutan SKU di dalamnya tetap.
+    const kelompok = [];
+    const petaKelompok = {};
+    tampil.forEach((p) => {
+      const nama = String(p.brand || "").trim().toUpperCase() || "LAINNYA";
+      if (!petaKelompok[nama]) { petaKelompok[nama] = { nama, items: [] }; kelompok.push(petaKelompok[nama]); }
+      petaKelompok[nama].items.push(p);
+    });
+    const tr = kelompok.map((g) => `<tr class="brand"><td colspan="8">${g.nama}</td></tr>` + g.items.map(barisProduk).join("")).join("");
+    w.document.write(`<html><head><title>${judul}</title><style>body{font-family:Arial,sans-serif;font-size:11px;padding:20px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:center;vertical-align:middle}th{background:#eee}tr.brand td{background:#ddd;font-weight:bold;font-size:12px;text-align:center;letter-spacing:1px}h2{margin:4px 0}@page{margin:12mm}</style></head><body>
       <h2>PT INDO GARUDA ABADI</h2><h2>${judul}</h2><p>Berlaku per ${tgl}</p>
       <table><thead><tr><th>Kode</th><th>Nama Barang</th><th>Isi/Koli</th><th>Min Order</th><th>Satuan</th><th>Harga Cash/Lusin</th><th>Harga Cash/pcs</th><th>Harga Kredit/pcs</th></tr></thead><tbody>${tr}</tbody></table>
       <script>window.onload=function(){window.print()}<\/script></body></html>`);
